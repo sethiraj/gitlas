@@ -1,0 +1,30 @@
+# Normalise line endings so contributors on different platforms do not produce
+# whole-file diffs from a checkout. Without this, `core.autocrlf=true` on Windows
+# emits a "LF will be replaced by CRLF" warning on every add and can silently
+# rewrite files that must stay LF.
+* text=auto eol=lf
+
+# Shell scripts and git hooks MUST be LF. A CRLF shebang line makes the kernel
+# look for an interpreter named "/bin/sh\r", which fails with a confusing
+# "bad interpreter" error on Linux and macOS.
+*.sh   text eol=lf
+*.bash text eol=lf
+
+# Windows-native scripts must stay CRLF for the same reason in reverse.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Never touched.
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary
+*.zip  binary
+*.whl  binary
+*.onnx binary
+
+# Generated graph data: keep it out of diffs and language stats.
+*.json    text eol=lf
+graph.json linguist-generated=true

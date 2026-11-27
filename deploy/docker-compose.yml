@@ -1,0 +1,105 @@
+# Gitlas server, self-hosted.
+#
+#   cp deploy/.env.example deploy/.env   # then fill in the three secrets
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+#   curl -k https://localhost/api/health
+#
+# Only Caddy publishes ports. Postgres, the API and the worker are reachable only on the
+# internal network.
+
+name: gitlas
+
+x-env: &env
+  GITLAS_DATABASE_URL: postgresql+psycopg://gitlas:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/gitlas
+  GITLAS_SECRET_KEY: ${GITLAS_SECRET_KEY:?set GITLAS_SECRET_KEY (gitlas-server keygen)}
+  GITLAS_SECRET_KEY_PREVIOUS: ${GITLAS_SECRET_KEY_PREVIOUS:-}
+  # Optional operator token (unscoped). Users get Space tokens: gitlas-server token create.
+  GITLAS_BOOTSTRAP_TOKEN: ${GITLAS_BOOTSTRAP_TOKEN:-}
+  GITLAS_BACKSTOP_SECONDS: ${GITLAS_BACKSTOP_SECONDS:-300}
+
+# Repository content is untrusted input. Extraction parses and never executes it, and
+# the containers that touch it run without privileges and with a read-only root.
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=512m"]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gitlas
+      POSTGRES_USER: gitlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gitlas -d gitlas"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Schema upgrades run once, before anything else starts, so the API and the worker
+  # never race each other through the same migration.
+  migrate:
+    <<: *hardened
+    restart: "no"
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        BASE_IMAGE: ${GITLAS_BASE_IMAGE:-python:3.12-slim}
+    image: gitlas-server:local
+    command: ["migrate"]
+    environment: *env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *hardened
+    image: gitlas-server:local
+    command: ["api", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *env
+    volumes: [data:/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health').status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Exactly one worker: it is the vault's only writer and refuses to start beside another.
+  worker:
+    <<: *hardened
+    image: gitlas-server:local
+    command: ["worker"]
+    environment: *env
+    volumes: [data:/data]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "${GITLAS_HTTP_PORT:-80}:80"
+      - "${GITLAS_HTTPS_PORT:-443}:443"
+    environment:
+      GITLAS_HOSTNAME: ${GITLAS_HOSTNAME:-localhost}
+      GITLAS_TLS: ${GITLAS_TLS:-internal}
+      GITLAS_HTTPS_PORT: ${GITLAS_HTTPS_PORT:-443}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  data:
+  caddy_data:
+  caddy_config:

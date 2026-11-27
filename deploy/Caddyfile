@@ -1,0 +1,41 @@
+# TLS termination and routing for Gitlas.
+#
+# GITLAS_HOSTNAME  the name users reach (default: localhost)
+# GITLAS_TLS       "internal"                    -> Caddy's own CA (default; dev, air-gapped)
+#                  "admin@example.com"           -> automatic Let's Encrypt for a public name
+#                  "/certs/org.pem /certs/org.key" -> your organisation's certificate
+#                                                   (mount /certs into the caddy service)
+{
+	admin off
+}
+
+{$GITLAS_HOSTNAME:localhost} {
+	tls {$GITLAS_TLS:internal}
+	encode zstd gzip
+
+	request_body {
+		max_size 4MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# MCP over HTTPS (G3) and the web UI (G4) are mounted here when they land.
+	handle {
+		respond "Gitlas server. API: /api/docs" 200
+	}
+}
+
+# Plain HTTP only redirects.
+http://{$GITLAS_HOSTNAME:localhost} {
+	redir https://{host}:{$GITLAS_HTTPS_PORT:443}{uri} permanent
+}

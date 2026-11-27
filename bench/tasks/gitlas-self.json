@@ -1,0 +1,328 @@
+[
+  {
+    "id": "sym-rebuild",
+    "bucket": "symbol",
+    "question": "rebuild",
+    "expect_files": [
+      "src/gitlas/compat/adapter.py"
+    ],
+    "expect_symbols": [
+      "rebuild"
+    ]
+  },
+  {
+    "id": "sym-plan-sync",
+    "bucket": "symbol",
+    "question": "plan_sync",
+    "expect_files": [
+      "src/gitlas/sync.py"
+    ],
+    "expect_symbols": [
+      "plan_sync"
+    ]
+  },
+  {
+    "id": "sym-drain-queue",
+    "bucket": "symbol",
+    "question": "drain_queue",
+    "expect_files": [
+      "src/gitlas/refresher.py"
+    ],
+    "expect_symbols": [
+      "drain_queue"
+    ]
+  },
+  {
+    "id": "sym-ls-tree-blobs",
+    "bucket": "symbol",
+    "question": "ls_tree_blobs",
+    "expect_files": [
+      "src/gitlas/git/plumbing.py"
+    ],
+    "expect_symbols": [
+      "ls_tree_blobs"
+    ]
+  },
+  {
+    "id": "sym-reconcile",
+    "bucket": "symbol",
+    "question": "reconcile",
+    "expect_files": [
+      "src/gitlas/identity.py"
+    ],
+    "expect_symbols": [
+      "reconcile"
+    ]
+  },
+  {
+    "id": "sym-tokenize",
+    "bucket": "symbol",
+    "question": "tokenize",
+    "expect_files": [
+      "src/gitlas/retrieve/pack.py"
+    ],
+    "expect_symbols": [
+      "tokenize"
+    ]
+  },
+  {
+    "id": "sym-build-pack",
+    "bucket": "symbol",
+    "question": "build_pack",
+    "expect_files": [
+      "src/gitlas/retrieve/pack.py"
+    ],
+    "expect_symbols": [
+      "build_pack"
+    ]
+  },
+  {
+    "id": "sym-capabilities",
+    "bucket": "symbol",
+    "question": "capabilities",
+    "expect_files": [
+      "src/gitlas/compat/adapter.py"
+    ],
+    "expect_symbols": [
+      "capabilities"
+    ]
+  },
+  {
+    "id": "arch-capability-resolution",
+    "bucket": "architecture",
+    "question": "how are capabilities resolved against graphify",
+    "expect_files": [
+      "src/gitlas/compat/probe.py"
+    ],
+    "expect_symbols": [
+      "resolve"
+    ]
+  },
+  {
+    "id": "arch-change-detection",
+    "bucket": "architecture",
+    "question": "how are changed files detected between commits",
+    "expect_files": [
+      "src/gitlas/git/changeset.py"
+    ],
+    "expect_symbols": [
+      "parse_name_status"
+    ]
+  },
+  {
+    "id": "arch-graph-storage",
+    "bucket": "architecture",
+    "question": "how are graphs kept resident in memory",
+    "expect_files": [
+      "src/gitlas/graphstore.py"
+    ],
+    "expect_symbols": [
+      "JsonGraphStore"
+    ]
+  },
+  {
+    "id": "arch-hooks",
+    "bucket": "architecture",
+    "question": "how are git hooks installed",
+    "expect_files": [
+      "src/gitlas/hooks.py"
+    ],
+    "expect_symbols": [
+      "install"
+    ]
+  },
+  {
+    "id": "arch-schema",
+    "bucket": "architecture",
+    "question": "how is the database schema migrated",
+    "expect_files": [
+      "src/gitlas/db.py"
+    ],
+    "expect_symbols": [
+      "migrate"
+    ]
+  },
+  {
+    "id": "arch-token-counting",
+    "bucket": "architecture",
+    "question": "how are tokens counted",
+    "expect_files": [
+      "src/gitlas/tokens.py"
+    ],
+    "expect_symbols": [
+      "count_text"
+    ]
+  },
+  {
+    "id": "arch-repo-registration",
+    "bucket": "architecture",
+    "question": "how is a repository registered in the vault",
+    "expect_files": [
+      "src/gitlas/vault.py"
+    ],
+    "expect_symbols": [
+      "add_repo"
+    ]
+  },
+  {
+    "id": "impact-rebuild-callers",
+    "bucket": "impact",
+    "question": "apply_sync",
+    "expect_files": [
+      "src/gitlas/sync.py"
+    ],
+    "expect_symbols": [
+      "apply_sync",
+      "plan_sync"
+    ]
+  },
+  {
+    "id": "impact-bfs-users",
+    "bucket": "impact",
+    "question": "bfs traversal",
+    "expect_files": [
+      "src/gitlas/compat/vendored.py"
+    ],
+    "expect_symbols": [
+      "bfs"
+    ]
+  },
+  {
+    "id": "impact-freshness",
+    "bucket": "impact",
+    "question": "for_repo freshness",
+    "expect_files": [
+      "src/gitlas/freshness.py"
+    ],
+    "expect_symbols": [
+      "for_repo"
+    ]
+  },
+  {
+    "id": "para-stale-index",
+    "bucket": "architecture",
+    "paraphrase": true,
+    "question": "how do we know if the index is out of date",
+    "expect_files": [
+      "src/gitlas/freshness.py"
+    ],
+    "expect_symbols": [
+      "for_repo"
+    ]
+  },
+  {
+    "id": "para-renamed-files",
+    "bucket": "architecture",
+    "paraphrase": true,
+    "question": "what happens when somebody moves a file to a new location",
+    "expect_files": [
+      "src/gitlas/identity.py"
+    ],
+    "expect_symbols": [
+      "apply_renames"
+    ]
+  },
+  {
+    "id": "para-background-work",
+    "bucket": "architecture",
+    "paraphrase": true,
+    "question": "what keeps everything up to date in the background",
+    "expect_files": [
+      "src/gitlas/refresher.py"
+    ],
+    "expect_symbols": [
+      "Refresher"
+    ]
+  },
+  {
+    "id": "para-busy-nodes",
+    "bucket": "architecture",
+    "paraphrase": true,
+    "question": "how do we stop very busy nodes from swamping the results",
+    "expect_files": [
+      "src/gitlas/compat/vendored.py"
+    ],
+    "expect_symbols": [
+      "hub_threshold"
+    ]
+  },
+  {
+    "id": "para-shrinking-budget",
+    "bucket": "architecture",
+    "paraphrase": true,
+    "question": "how is the answer kept small enough to fit",
+    "expect_files": [
+      "src/gitlas/retrieve/pack.py"
+    ],
+    "expect_symbols": [
+      "build_pack"
+    ]
+  },
+  {
+    "id": "para-where-do-repos-live",
+    "bucket": "architecture",
+    "paraphrase": true,
+    "question": "where on disk does everything get stored",
+    "expect_files": [
+      "src/gitlas/config.py"
+    ],
+    "expect_symbols": [
+      "Settings"
+    ]
+  },
+  {
+    "id": "trace-classify",
+    "bucket": "traceability",
+    "question": "classify artifact kind",
+    "expect_files": [
+      "src/gitlas/artifacts/classify.py"
+    ],
+    "expect_symbols": [
+      "classify"
+    ]
+  },
+  {
+    "id": "trace-ids",
+    "bucket": "traceability",
+    "question": "IdScanner artifact identifiers",
+    "expect_files": [
+      "src/gitlas/artifacts/ids.py"
+    ],
+    "expect_symbols": [
+      "IdScanner"
+    ]
+  },
+  {
+    "id": "trace-build",
+    "bucket": "traceability",
+    "question": "build trace edges",
+    "expect_files": [
+      "src/gitlas/artifacts/trace.py"
+    ],
+    "expect_symbols": [
+      "build"
+    ]
+  },
+  {
+    "id": "trace-coverage",
+    "bucket": "traceability",
+    "question": "coverage of requirements",
+    "expect_files": [
+      "src/gitlas/tracequery.py"
+    ],
+    "expect_symbols": [
+      "coverage"
+    ]
+  },
+  {
+    "id": "trace-transitive",
+    "bucket": "traceability",
+    "question": "transitive_test_coverage",
+    "expect_files": [
+      "src/gitlas/artifacts/trace.py"
+    ],
+    "expect_symbols": [
+      "transitive_test_coverage"
+    ]
+  }
+]
