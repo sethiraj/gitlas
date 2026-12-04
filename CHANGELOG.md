@@ -6,6 +6,34 @@ change public APIs.
 
 ## [Unreleased]
 
+### Added
+
+- **Sign in with GitHub** (github.com and GitHub Enterprise Server), using the OAuth web
+  flow with PKCE and a state value bound to the browser. Accounts are linked by GitHub's
+  immutable user id. Users are pre-provisioned by an admin, or provisioned on first
+  sign-in as members of configured organisations; leaving those organisations disables
+  the user.
+- **The SCM ceiling is now filled from GitHub.** The worker checks, as each user, which of
+  their repositories they can read, and records the answer. Checks run at sign-in, every
+  30 minutes for active users, and on permission webhooks. Expiring GitHub App tokens are
+  renewed. An outage or rate limit writes nothing, so source is refused, never granted.
+- **Signed GitHub webhooks** (`/hooks/github`): pushes queue a sync of the matching
+  repository and branch; repository, member, team, organisation and installation events
+  clear the affected cached answers and queue fresh checks.
+- **Browser sessions** (12 h maximum, 2 h idle, CSRF header and Origin check) used only for
+  self-service: `GET /api/session`, and listing, minting and revoking your own tokens.
+- **GitLab** (gitlab.com and self-managed, `read_api` only), **Bitbucket Cloud** and
+  **Azure DevOps Services** (through Microsoft Entra ID, restricted to one tenant) for
+  sign-in, read checks and webhooks, behind one provider interface. Routes are
+  `/auth/<provider>/login|callback` and `/hooks/<provider>`.
+- On GitLab a visible project is not enough: code access needs Reporter or higher, or a
+  public/internal project whose repository is open to everyone who can see it.
+- **Connecting a second host** (`/auth/<provider>/login?connect=1` while signed in). The
+  same login on two hosts is never assumed to be the same person.
+- CLI: `gitlas-server scm configure|status|check <provider>`, `gitlas-server user enable`.
+  `user disable` now also ends the user's browser sessions.
+- Control-plane migration 0003 (`scm_identities`, `oauth_states`, `web_sessions`).
+
 ## [0.1.0] - 2026-12-04
 
 First public alpha. Published to PyPI as **`gitlas-kg`** (`import gitlas`, command `gitlas`).
@@ -40,7 +68,7 @@ First public alpha. Published to PyPI as **`gitlas-kg`** (`import gitlas`, comma
 ### Not in this release
 
 - SCM sign-in and webhooks (GitHub, GitLab, Azure DevOps, Bitbucket). Until they land, no
-  user token can read raw source; only the operator token can.
+  user token can read raw source; only the operator token can. (See Unreleased.)
 - MCP over HTTPS, the web UI, and LLM answers with citations.
 - Embedding-based retrieval.
 - Backup and restore tooling.

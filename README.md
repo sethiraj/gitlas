@@ -78,12 +78,11 @@ pytest
 
 ## Run it for an organisation (preview)
 
-> **Preview, not for production.** Sign-in, MCP over HTTPS and the web UI are not built
-> yet. See [CHANGELOG.md](CHANGELOG.md) for what is and is not in this release.
+> **Preview, not for production.** MCP over HTTPS and the web UI are not built yet. See [CHANGELOG.md](CHANGELOG.md) for what is and is not in this release.
 
 `gitlas_server` turns the library into a self-hosted service: a worker that clones and
 indexes repositories, a read-only HTTPS API, and an encrypted secret store, in one
-`docker compose up`. Sign-in, roles, MCP over HTTPS and the web UI follow (milestones G2-G4).
+`docker compose up`. MCP over HTTPS and the web UI follow (milestones G3-G4).
 
 ```bash
 cp deploy/.env.example deploy/.env     # fill in POSTGRES_PASSWORD, GITLAS_SECRET_KEY, GITLAS_BOOTSTRAP_TOKEN
@@ -99,6 +98,42 @@ is bound to one user and one Space; a repository outside it does not exist for t
 token. Raw source is returned only to people the SCM itself says can read the repository.
 Administrative writes go through `gitlas-server` inside the worker container; the API is
 read-only.
+
+**Sign in through your SCM host.** GitHub (and GitHub Enterprise Server), GitLab
+(gitlab.com and self-managed), Bitbucket Cloud and Azure DevOps Services are supported.
+Register an app on the host with **read-only** access and the callback
+`https://<your-host>/auth/<provider>/callback`:
+
+| Provider | Register | Read-only access to grant |
+|---|---|---|
+| `github` | a **GitHub App** (not an OAuth App) | *Metadata* and *Members*: read |
+| `gitlab` | an OAuth application | scope `read_api` |
+| `bitbucket` | an OAuth consumer | *Account* and *Repositories*: read |
+| `azure` | a Microsoft Entra app in your tenant | delegated Azure DevOps `vso.code` |
+
+```bash
+gitlas-server scm configure github --client-id Iv1.xxxx --public-url https://gitlas.example.com     [--allowed-org acme]        # optional: only acme members may sign in, and are provisioned
+gitlas-server scm configure gitlab --client-id ... --web-url https://gitlab.example.com
+gitlas-server scm configure azure  --client-id ... --tenant acme.onmicrosoft.com
+gitlas-server secret set scm/<provider>/client-secret --kind oauth-client
+gitlas-server secret set scm/<provider>/webhook-secret --kind webhook
+gitlas-server scm status
+```
+
+People then open `/auth/<provider>/login`, and after sign-in mint their own MCP tokens with
+`POST /api/session/tokens`. Without `--allowed-org`, only users an admin created with
+`gitlas-server user add <login>` can sign in (on Azure DevOps the login is the e-mail
+address). Someone who uses two hosts signs in with one and opens
+`/auth/<other>/login?connect=1` to link the second; the same name on two hosts is never
+assumed to be the same person.
+
+The server asks each host, as each user, which repositories they can read; source is
+served only where the host says yes, re-checked every 30 minutes and immediately when a
+webhook reports a permission change. If a host cannot be reached, source is refused
+rather than allowed. Webhooks go to `https://<your-host>/hooks/<provider>` (JSON): GitHub
+and Bitbucket sign them with the webhook secret, GitLab sends it as the secret token, and
+Azure DevOps service hooks send it as the Basic-auth password.
+
 Secret values are read from stdin, stored envelope-encrypted, and never returned.
 Interactive API docs are at `/api/docs`.
 
@@ -139,7 +174,7 @@ print(g.trace("REQ-1").render())
 print(g.impact("working-tree").render())
 ```
 
-LangChain / LangGraph (`pip install "gitlas[langchain]"`):
+LangChain / LangGraph (`pip install "gitlas-kg[langchain]"`):
 
 ```python
 from gitlas.surfaces.frameworks import as_langchain_tools

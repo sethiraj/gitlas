@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from functools import cached_property
+from typing import Any
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,6 +23,8 @@ CORE_SETTINGS_KEY = "core"
 @dataclass
 class Runtime:
     config: ServerConfig
+    #: httpx transport for calls to SCM hosts. None in production; tests inject a fake.
+    http_transport: Any = None
 
     @cached_property
     def engine(self) -> Engine:

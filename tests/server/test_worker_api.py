@@ -121,8 +121,12 @@ def test_api_never_returns_secret_values(server_config, runtime):
         assert listed[0]["name"] == "llm/anthropic" and "value" not in listed[0]
 
 
-def test_api_is_read_only(server_config):
-    """G1 exposes no write route; writes arrive with sign-in and roles in G2."""
+def test_the_only_write_routes_are_self_service_and_webhooks(server_config):
+    """No administrative write is reachable over HTTP (CONTEXT.md decisions).
+
+    The allowlist is exact: a new write route fails this test until someone decides, in
+    CONTEXT.md, that it belongs over HTTP.
+    """
     app = create_app(server_config, background=False)
     methods = {
         (route.path, method)
@@ -130,7 +134,12 @@ def test_api_is_read_only(server_config):
         for method in getattr(route, "methods", set())
         if method not in {"GET", "HEAD", "OPTIONS"}
     }
-    assert methods == set()
+    assert methods == {
+        ("/auth/logout", "POST"),  # your own session
+        ("/api/session/tokens", "POST"),  # mint your own token
+        ("/api/session/tokens/{token_id}", "DELETE"),  # revoke your own token
+        ("/hooks/{provider}", "POST"),  # authenticated webhook deliveries
+    }
 
 
 def test_failed_clone_is_recorded_and_retried(runtime, tmp_path):

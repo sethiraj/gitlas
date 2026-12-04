@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 #: Every kind the worker can run. Enqueueing anything else is refused at the door.
-KINDS = frozenset({"sync", "link", "fetch_all", "remove"})
+KINDS = frozenset({"sync", "link", "fetch_all", "remove", "scm_check"})
 _BACKOFF_SECONDS = 30
 _MAX_ERROR = 4000
 

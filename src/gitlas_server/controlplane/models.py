@@ -27,6 +27,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Text,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -38,12 +39,15 @@ __all__ = [
     "Job",
     "ManagedRepo",
     "Membership",
+    "OAuthState",
     "ScmAccess",
+    "ScmIdentity",
     "Secret",
     "Setting",
     "Space",
     "SpaceRepo",
     "User",
+    "WebSession",
     "WorkerBeat",
     "now",
 ]
@@ -276,3 +280,70 @@ class ApiToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+# ------------------------------------------------------------------ sign-in (G2-B)
+
+
+class ScmIdentity(Base):
+    """A user's account on an SCM host, and the credential Gitlas holds for it.
+
+    Matched on the host's immutable numeric id, never on the login: logins can be renamed
+    and re-registered by someone else. The login is kept only for display and for the
+    first link to a pre-provisioned user.
+    """
+
+    __tablename__ = "scm_identities"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32))
+    #: The host's web origin, e.g. ``github.com`` or a GitHub Enterprise hostname.
+    host: Mapped[str] = mapped_column(String(200))
+    host_user_id: Mapped[str] = mapped_column(String(64))
+    login: Mapped[str] = mapped_column(String(200))
+    #: Name of the Secret holding this identity's OAuth token bundle.
+    token_secret: Mapped[str | None] = mapped_column(String(200))
+    #: active | reauth (the host rejected the token; the user must sign in again).
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    linked_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    __table_args__ = (UniqueConstraint("provider", "host", "host_user_id"),)
+
+
+class OAuthState(Base):
+    """One pending sign-in: single use, short-lived, bound to the browser that started it."""
+
+    __tablename__ = "oauth_states"
+
+    #: SHA-256 of the state value; the value itself lives only in the URL and a cookie.
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    #: PKCE code verifier. Useless without the authorisation code, and gone in minutes.
+    verifier: Mapped[str] = mapped_column(String(128))
+    #: Set when a signed-in user is connecting another SCM account to themselves.
+    link_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class WebSession(Base):
+    """A browser session after sign-in. Only a hash of the cookie value is stored."""
+
+    __tablename__ = "web_sessions"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    #: Sent back in a header on every state-changing request (CSRF).
+    csrf: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=now)

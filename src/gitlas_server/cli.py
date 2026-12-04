@@ -1,9 +1,8 @@
 """``gitlas-server``: run and administer a Gitlas server.
 
-Administrative writes go through this CLI in G1 (inside the worker container:
-``docker compose exec worker gitlas-server ...``). The REST API stays read-only until
-G2 brings real sign-in and roles, so nothing that changes state is reachable over HTTP
-behind a single shared token.
+Administrative writes go through this CLI (inside the worker container:
+``docker compose exec worker gitlas-server ...``). Over HTTP, a signed-in user can manage
+only their own tokens; nothing administrative is reachable there.
 """
 
 from __future__ import annotations
@@ -36,6 +35,11 @@ token_app = typer.Typer(help="Tokens bound to one user and one Space.", no_args_
 app.add_typer(user_app, name="user")
 app.add_typer(space_app, name="space")
 app.add_typer(token_app, name="token")
+scm_app = typer.Typer(
+    help="Sign-in through GitHub, GitLab, Bitbucket or Azure DevOps; read checks; webhooks.",
+    no_args_is_help=True,
+)
+app.add_typer(scm_app, name="scm")
 
 ACTOR = "cli-admin"
 
@@ -298,10 +302,23 @@ def user_add(
 def user_disable(login: str) -> None:
     """Disable a user. Every token they hold stops working on the next request."""
     with _runtime().session() as session:
+        from gitlas_server import signin
+
         user = _user(session, login)
         user.disabled = True
-        audit.record(session, actor=ACTOR, action="user.disable", target=login)
+        ended = signin.end_all_sessions(session, user.id)
+        audit.record(session, actor=ACTOR, action="user.disable", target=login, sessions=ended)
     typer.echo(f"{login} disabled")
+
+
+@user_app.command("enable")
+def user_enable(login: str) -> None:
+    """Re-enable a user, e.g. one disabled after leaving an allowed organisation."""
+    with _runtime().session() as session:
+        user = _user(session, login)
+        user.disabled = False
+        audit.record(session, actor=ACTOR, action="user.enable", target=login)
+    typer.echo(f"{login} enabled")
 
 
 @user_app.command("list")
@@ -439,6 +456,122 @@ def token_revoke(token_id: str) -> None:
     with _runtime().session() as session:
         revoked = policy.revoke_token(session, token_id, actor=ACTOR)
     typer.echo("revoked" if revoked else "no active token with that id")
+
+
+# -------------------------------------------------------------------------------- scm
+
+_ALLOWED_ORG = typer.Option(
+    None, "--allowed-org",
+    help="GitHub org / GitLab group / Bitbucket workspace / Azure DevOps org. Only members "
+    "may sign in; members are provisioned. Repeatable.",
+)
+_SCOPE = typer.Option(None, "--scope", help="Override the requested scopes. Repeatable.")
+
+
+def _provider_module(name: str):
+    from gitlas_server import scm
+
+    try:
+        return scm.spec(name)
+    except KeyError as exc:
+        raise _fail(str(exc)) from exc
+
+
+@scm_app.command("configure")
+def scm_configure(
+    provider: str = typer.Argument(..., help="github | gitlab | bitbucket | azure"),
+    client_id: str = typer.Option(..., "--client-id", help="The OAuth app's client ID."),
+    public_url: str = typer.Option(
+        None, "--public-url", help="How browsers reach this server, e.g. https://gitlas.example.com"
+    ),
+    web_url: str = typer.Option(
+        None, "--web-url", help="Self-hosted GitHub Enterprise or GitLab: its https origin."
+    ),
+    api_url: str = typer.Option(None, "--api-url", help="Default: derived from --web-url."),
+    tenant: str = typer.Option(None, "--tenant", help="Azure DevOps: the Entra tenant."),
+    allowed_org: list[str] = _ALLOWED_ORG,
+    scope: list[str] = _SCOPE,
+) -> None:
+    """Configure sign-in through one SCM host. Secrets are set with `secret set`."""
+    from gitlas_server import scm
+
+    module = _provider_module(provider)
+    values = {"client_id": client_id, "web_url": web_url, "api_url": api_url,
+              "tenant": tenant, "allowed_orgs": allowed_org or [], "scopes": scope or []}
+    if not module.Settings.USES_TENANT:
+        if tenant:
+            raise _fail(f"--tenant applies to Azure DevOps only, not {provider}")
+        values.pop("tenant")
+    try:
+        settings = module.Settings.from_dict({k: v for k, v in values.items() if v is not None})
+        base = scm.validate_public_url(public_url) if public_url else None
+    except ValueError as exc:
+        raise _fail(f"refused: {exc}") from exc
+    runtime = _runtime()
+    with runtime.session() as session:
+        _put_setting(session, module.SETTINGS_KEY, settings.to_dict())
+        if base:
+            _put_setting(session, scm.PUBLIC_URL_KEY, {"public_url": base})
+        base = base or scm.public_url(session)
+    where = base or "<public URL>"
+    typer.echo(f"saved {module.LABEL}. Now:")
+    typer.echo(f"  callback URL:  {where}/auth/{provider}/callback")
+    typer.echo(f"  webhook URL:   {where}/hooks/{provider}   (content type: application/json)")
+    typer.echo(f"  gitlas-server secret set {module.CLIENT_SECRET} --kind oauth-client")
+    typer.echo(f"  gitlas-server secret set {module.WEBHOOK_SECRET} --kind webhook")
+    if not base:
+        typer.secho("  the public URL is not set yet: pass --public-url", fg=typer.colors.YELLOW)
+
+
+def _put_setting(session, key: str, value: dict) -> None:
+    row = session.get(Setting, key)
+    if row is None:
+        row = Setting(key=key, updated_by=ACTOR)
+        session.add(row)
+    row.value, row.updated_at, row.updated_by = value, now(), ACTOR
+    audit.record(session, actor=ACTOR, action="settings.update", target=key, patch=value)
+
+
+@scm_app.command("status")
+def scm_status() -> None:
+    """Every provider: what is configured and what is missing. Never prints a secret."""
+    from gitlas_server import scm
+    from gitlas_server.controlplane.models import ScmIdentity
+
+    runtime = _runtime()
+    report: dict[str, object] = {}
+    with runtime.session() as session:
+        report["public_url"] = scm.public_url(session)
+        for name, module in scm.PROVIDERS.items():
+            settings = scm.provider_settings(session, name)
+            accounts: dict[str, int] = {}
+            for identity in session.scalars(
+                select(ScmIdentity).where(ScmIdentity.provider == name)
+            ):
+                accounts[identity.status] = accounts.get(identity.status, 0) + 1
+            report[name] = {
+                "configured": settings is not None,
+                "settings": settings.to_dict() if settings else None,
+                **{
+                    label: "set" if runtime.secrets.available
+                    and runtime.secrets.describe(session, secret) is not None else "missing"
+                    for label, secret in (("client_secret", module.CLIENT_SECRET),
+                                          ("webhook_secret", module.WEBHOOK_SECRET))
+                },
+                "linked_accounts": accounts,
+            }
+    typer.echo(json.dumps(report, indent=2))
+
+
+@scm_app.command("check")
+def scm_check(login: str) -> None:
+    """Queue an immediate read check for one user, on every host they are linked to."""
+    with _runtime().session() as session:
+        user = _user(session, login)
+        job = jobs.enqueue(session, "scm_check", {"user_id": user.id},
+                           dedupe_key=f"scm_check:{user.id}", requested_by=ACTOR)
+        job_id = job.id
+    typer.echo(f"queued job {job_id}")
 
 
 def main() -> None:  # pragma: no cover

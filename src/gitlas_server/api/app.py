@@ -22,7 +22,8 @@ from sqlalchemy import select, text
 from gitlas import __version__
 from gitlas.refresher import reload_moved_graphs
 from gitlas.surfaces.sdk import Gitlas, GitlasError
-from gitlas_server import audit, jobs, policy
+from gitlas_server import audit, jobs, policy, scm
+from gitlas_server.api import signin_routes
 from gitlas_server.api.auth import requires
 from gitlas_server.config import ServerConfig
 from gitlas_server.controlplane.models import Job, WorkerBeat, now
@@ -73,8 +74,14 @@ class _Reloader:
                 log.exception("reload failed")
 
 
-def create_app(config: ServerConfig | None = None, *, background: bool = True) -> FastAPI:
-    runtime = Runtime(config or ServerConfig.from_env())
+def create_app(
+    config: ServerConfig | None = None,
+    *,
+    background: bool = True,
+    http_transport: Any = None,
+) -> FastAPI:
+    """`http_transport` replaces the network for calls to SCM hosts (tests only)."""
+    runtime = Runtime(config or ServerConfig.from_env(), http_transport=http_transport)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -144,6 +151,7 @@ def create_app(config: ServerConfig | None = None, *, background: bool = True) -
                     select(WorkerBeat).order_by(WorkerBeat.last_seen.desc())
                 ).first()
                 checks["worker"] = bool(beat and now() - beat.last_seen < WORKER_STALE)
+                checks["signin"] = scm.configured(session)
         except Exception:
             log.exception("health check: database")
         checks["secrets"] = runtime.secrets.available
@@ -335,6 +343,7 @@ def create_app(config: ServerConfig | None = None, *, background: bool = True) -
                 for e in audit.recent(session, limit=limit, action=action)
             ]
 
+    signin_routes.register(app, runtime)
     return app
 
 

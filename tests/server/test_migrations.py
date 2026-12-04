@@ -17,4 +17,4 @@ def test_migrations_match_models(runtime):
 
 def test_upgrade_is_idempotent(runtime):
     runtime.migrate()
-    assert db.current_revision(runtime.engine) == "0002"
+    assert db.current_revision(runtime.engine) == "0003"

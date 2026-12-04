@@ -25,7 +25,9 @@
 		-Server
 	}
 
-	handle /api/* {
+	# /auth/* is sign-in, /hooks/* receives signed SCM webhooks.
+	@app path /api/* /auth/* /hooks/*
+	handle @app {
 		reverse_proxy api:8000
 	}
 

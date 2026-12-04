@@ -13,6 +13,9 @@ Kinds:
                    this a safety net rather than the main path.
 * ``remove``    -- ``{"repo_id"}``: forget a repository everywhere -- vault rows, graphs,
                    cross-repo edges, the managed clone and its registration.
+* ``scm_check`` -- ``{"user_id"}``: ask the SCM host which of the user's repositories
+                   they can read, and record the answers (the SCM ceiling). Queued at
+                   sign-in, by webhooks, and on the backstop tick for active users.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ from gitlas import sync as _sync
 from gitlas.config import Settings
 from gitlas.crossrepo.link import link_all
 from gitlas.vault import Vault, VaultError
-from gitlas_server import audit, jobs, mirrors
+from gitlas_server import audit, jobs, mirrors, scmaccess
 from gitlas_server.config import ServerConfig
 from gitlas_server.controlplane.models import Job, ManagedRepo, WorkerBeat, now
 from gitlas_server.locks import writer_lock
@@ -79,6 +82,7 @@ class Worker:
             "link": self._link,
             "fetch_all": self._fetch_all,
             "remove": self._remove,
+            "scm_check": self._scm_check,
         }
         self._last_backstop = 0.0
 
@@ -105,6 +109,9 @@ class Worker:
         self._last_backstop = time.monotonic()
         with self.runtime.session() as session:
             jobs.enqueue(session, "fetch_all", dedupe_key="fetch_all")
+            for user_id in scmaccess.due_users(session):
+                jobs.enqueue(session, "scm_check", {"user_id": user_id},
+                             dedupe_key=f"scm_check:{user_id}")
 
     def run_once(self) -> Job | None:
         """Claim and run one job. Synchronous; this is what the tests drive."""
@@ -215,6 +222,12 @@ class Worker:
                 session.delete(row)
             audit.record(session, actor="worker", action="repo.removed", target=repo_id)
         return {"repo_id": repo_id, "was_indexed": indexed}
+
+    def _scm_check(self, payload: dict[str, Any]) -> dict[str, Any]:
+        user_id = payload.get("user_id")
+        if not isinstance(user_id, int):
+            raise ValueError("scm_check job without user_id")
+        return scmaccess.refresh_user(self.runtime, user_id)
 
     def _fetch_all(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self.runtime.session() as session:

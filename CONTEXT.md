@@ -65,7 +65,15 @@ Format: **Decision / Because / Would change if.**
 | Server control plane in Postgres; graph stays in the SQLite vault | The queue, secrets, settings and audit need real write concurrency; the graph needs one writer and many readers, which WAL already gives. Moving the graph would abandon every core module for no gain | Multi-tenant SaaS needs a vault per tenant on shared storage (G7) |
 | Job queue in Postgres (`FOR UPDATE SKIP LOCKED`), no Redis or broker | One less service to run; claims are exclusive and never block each other. The same code is correct on SQLite because the claiming UPDATE re-checks `status` | Throughput beyond what one worker per vault can use |
 | One managed clone per (repo, branch), hard-reset on fetch | The vault then indexes it exactly like a developer checkout, so sync, seeding and identity are reused unchanged. A hard reset follows force-pushes; nobody edits a managed clone | Disk use across many branches justifies bare mirrors plus worktrees |
-| REST stays read-only; admin writes go through the `gitlas-server` CLI | Writes over HTTP before SCM sign-in (G2-B) would put every admin action behind a long-lived bearer token. Reads use per-user Space tokens since G2-A | G2-B sign-in lands, with sessions and CSRF protection |
+| Admin writes stay in the `gitlas-server` CLI; a browser session manages only its owner's tokens | Sign-in (G2-B) made HTTP writes possible, but the only one anybody needs before a GUI is minting an MCP token. Each admin route added over HTTP is attack surface with no user yet | The web GUI (G4) needs admin screens |
+| GitHub sign-in through a **GitHub App**, not an OAuth App | To see private repositories an OAuth App needs the `repo` scope, which grants write access to all of them. An App's user token is limited to Metadata and Members read, expires in 8 h, and is renewed | Never for the read check; an OAuth App stays supported for hosts without Apps |
+| SCM identities are matched on the host's immutable user id; the login is used only once, to link a pre-provisioned user | Logins are renamed and re-registered. Matching on login would let whoever registers a freed name inherit an account | Never |
+| SCM read checks run in the worker, never on a request | A request must not wait on GitHub (invariant 1), and a check per request would exhaust the user's rate limit. Answers are re-checked every 30 min inside a 1 h TTL, and at once on permission webhooks | Hosts offer a bulk "repositories this user can read" call cheap enough to make per request |
+| A login links a pre-provisioned user only if that user has no SCM account at all; a second host is linked by an explicit *connect* while signed in | "alice" on GitHub and "alice" on GitLab can be two people. Matching names across hosts would hand one the other's Gitlas account | Never |
+| Azure DevOps sign-in through Microsoft Entra ID, single tenant only | Azure DevOps OAuth apps are deprecated. A specific tenant is the organisation boundary; `common`/`organizations` would let any Microsoft work account reach the sign-in | Never for the tenant rule |
+| GitLab code access needs Reporter+ (or a public/internal project with an open repository) | GitLab lets a project be visible while restricting its repository to members, and Guests of private projects cannot read code. "The project is visible" would over-grant | GitLab exposed a direct "can read repository" check |
+| Webhooks are authenticated per host's own mechanism: HMAC (GitHub, Bitbucket), secret token (GitLab), Basic-auth password (Azure DevOps) | Each host offers exactly one; GitLab and Azure DevOps cannot sign a body. All are compared in constant time over TLS, and a missing secret refuses every delivery | A host adds body signing |
+| `allowed_orgs` gates every sign-in, and losing membership disables the user | It turns the organisation into the offboarding switch: nobody has to remember to remove a person from Gitlas as well | Organisations need guests who are not org members |
 | Admin is an organisation role; Spaces grant only developer or viewer | Per-Space admins add a delegation layer nobody asked for yet, and every extra role multiplies the policy matrix | Large organisations need Space owners who manage their own grants |
 | The SCM ceiling applies to administrators too | Gitlas must never be a way to read code the SCM would refuse, and an admin account is the most valuable one to steal. Only the bootstrap operator token is exempt: whoever holds the server's environment already holds the clones | Never for user accounts |
 | Token role re-read from the membership on every request | Revoking a grant must take effect at once, not when a 90-day token expires. One indexed lookup per request is the price | Never |
@@ -104,6 +112,10 @@ Format: **Decision / Because / Would change if.**
 8. **The vault has exactly one writer.** On a server that is the worker, which holds an
    OS lock on `<vault>/.writer.lock` for its life; a second worker refuses to start. The
    API only reads, and picks up rebuilt graphs by build epoch, off the read path.
+
+9. **An SCM outage can only deny.** A read check that gets no usable answer (outage, rate
+   limit, unexpected status) writes nothing; the cached answer ages out and source is
+   refused. Webhooks only *delete* answers. Nothing an administrator types creates one.
 
 ---
 
@@ -348,3 +360,48 @@ clean install; the dev venv was still on 0.9.55.
   silently and is not.
 - Packaging: `[project.urls]` placed before `dependencies` swallowed the dependency list
   into the URL table (hatchling refused to build). Keep the URL table after it.
+
+**2026-12-04 - G2-B (GitHub sign-in, SCM ceiling, webhooks).** graphify unchanged.
+- New: `scm/` (provider interface plus GitHub and GitHub Enterprise Server), `signin.py`
+  (OAuth with PKCE, linking, sessions), `scmaccess.py` (worker read checks, webhook
+  invalidation), `api/signin_routes.py`. Migration 0003. Job kind `scm_check`.
+- **The `state` value is bound to the browser** by a `__Host-` cookie and is single use.
+  Checking it against the database alone would let an attacker finish a sign-in in a
+  victim's browser (login CSRF); the test signs in from a second client to prove it fails.
+- **A user's GitHub login is not an identity.** The test renames alice, then registers the
+  freed name as a new account: the rename keeps alice, the newcomer is refused.
+- **Read checks are tri-state.** Mapping GitHub 403/404 to "not readable" is right, since
+  SAML enforcement and App installation scope answer that way. But a 403 *rate limit*
+  answer would have recorded "not readable" for every repository at once, so rate limits
+  (`x-ratelimit-remaining: 0`, `retry-after`) read as UNKNOWN and write nothing.
+- **Every secret decryption is audited**, so the webhook secret is held in memory for 60 s
+  (one audit row per burst, not per delivery), and the OAuth client secret is fetched
+  only when a token request needs it. A *missing* webhook secret is never cached, or a
+  server configured a moment ago would refuse deliveries for a minute.
+- Caddy now routes `/auth/*` and `/hooks/*` to the API, not only `/api/*`.
+- Not done yet: GitLab, Azure DevOps and Bitbucket providers (same interface); deleting a
+  user's stored GitHub token when the user is removed; clone credentials for private
+  repositories from an App installation token.
+
+**2026-12-04 - G2-C (GitLab, Bitbucket Cloud, Azure DevOps).** graphify unchanged.
+- One provider interface (`scm/base.py`: `ProviderSettings`, `HttpProvider`) and a
+  registry (`scm/__init__.py`). GitHub was rebased onto it with its tests unchanged;
+  the routes became `/auth/{provider}/...` and `/hooks/{provider}`.
+- **Two hosts made login matching unsafe.** G2-B linked a GitHub login to a same-named
+  pre-provisioned user if that user had no *GitHub* account. With GitLab added, GitLab's
+  "alice" would have been linked to GitHub's alice. Now a login links only a user with
+  no SCM account anywhere; further hosts are connected explicitly while signed in. The
+  test signs in as a different GitLab "alice" and is refused.
+- **Writing the connect flow exposed a bug before it shipped:** the new identity was only
+  created inside the not-yet-linked branch, so a connect would have "succeeded" while
+  linking nothing. Identity creation now follows every branch.
+- **Azure DevOps answers 401 for "not your project"**, the same code as a dead token.
+  Taken at face value it would mark the identity `reauth` and close every repository; a
+  401 is now settled by fetching the user's own profile.
+- `RepoRef.owner` is now the whole path above the repository (GitLab subgroups, Azure
+  DevOps `org/project`), and owner-level webhook invalidation covers subgroups.
+- Bitbucket Server / Data Center is not covered (different API). Bitbucket and Azure
+  DevOps send no permission-change webhooks; their changes arrive with the 30-minute
+  re-check.
+- **Verified against fakes built from documented host behaviour, not live hosts.** The
+  first real sign-in on each host should be treated as part of the acceptance test.
