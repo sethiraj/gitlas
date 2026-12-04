@@ -69,6 +69,8 @@ Format: **Decision / Because / Would change if.**
 | Admin is an organisation role; Spaces grant only developer or viewer | Per-Space admins add a delegation layer nobody asked for yet, and every extra role multiplies the policy matrix | Large organisations need Space owners who manage their own grants |
 | The SCM ceiling applies to administrators too | Gitlas must never be a way to read code the SCM would refuse, and an admin account is the most valuable one to steal. Only the bootstrap operator token is exempt: whoever holds the server's environment already holds the clones | Never for user accounts |
 | Token role re-read from the membership on every request | Revoking a grant must take effect at once, not when a 90-day token expires. One indexed lookup per request is the price | Never |
+| Distribution name `gitlas-kg`; import name and command stay `gitlas` | `gitlas` on PyPI is an unrelated 2020 git-log statistics library. Renaming the import would break every user and doc for no gain | The PyPI name became available |
+| PyPI publishing by Trusted Publishing from a tag, no API token | A long-lived upload token in repository secrets is exactly the credential a supply-chain attack steals. OIDC from the release workflow needs none | Never |
 | Quality parity is a gate, not a metric | The incumbent trades 9 points of accuracy (83% vs 92%) for tokens and reports only the token half | Never |
 
 ---
@@ -335,3 +337,14 @@ where a requirement produced zero trace edges:
 - Verified by `tests/server/test_rbac.py`: role x route matrix, two-Space isolation across
   a real cross-repo edge (with a control assertion that the edge exists), the ceiling for
   developers, admins and widened viewers, stale SCM answers, token lifecycle.
+
+**2026-12-04 - 0.1.0 release prep.** graphify **0.9.55 -> 0.9.126** (71 releases) on a
+clean install; the dev venv was still on 0.9.55.
+- The capability probe resolved all ten entries unchanged, including the one private
+  dependency, `watch._rebuild_code`.
+- The full suite, contract tests included, passed against the **installed wheel** with
+  0.9.126 (285 passed, 1 skipped). The floor stance held across the largest gap yet.
+- CI installs fresh on every run, so it is now the upstream canary; a local venv drifts
+  silently and is not.
+- Packaging: `[project.urls]` placed before `dependencies` swallowed the dependency list
+  into the URL table (hatchling refused to build). Keep the URL table after it.

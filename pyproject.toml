@@ -3,18 +3,24 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "gitlas"
+# Published as gitlas-kg: "gitlas" on PyPI is an unrelated project. The import name
+# and the command stay `gitlas`.
+name = "gitlas-kg"
 dynamic = ["version"]
 description = "A git-native SDLC knowledge graph for agents: requirements, designs, code, tests and incidents in one commit-aligned graph."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Surendran E" }]
 keywords = ["knowledge-graph", "mcp", "git", "traceability", "llm", "agents", "sdlc"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Documentation",
 ]
 
@@ -26,6 +32,12 @@ dependencies = [
     "networkx>=3.0",
     "typer>=0.12",
 ]
+
+[project.urls]
+Homepage = "https://github.com/sethiraj/gitlas"
+Repository = "https://github.com/sethiraj/gitlas"
+Issues = "https://github.com/sethiraj/gitlas/issues"
+Changelog = "https://github.com/sethiraj/gitlas/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.2"]

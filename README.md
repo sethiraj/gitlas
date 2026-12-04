@@ -60,15 +60,26 @@ your repos ──git plumbing──▶ change set ──▶ graphify (extraction
 
 ## Install
 
-Not yet published. From a clone:
-
 ```bash
-python -m venv .venv && .venv/Scripts/activate   # Windows
-pip install -e ".[dev,mcp,tokens]"
+pip install "gitlas-kg[mcp,tokens]"
 gitlas doctor
 ```
 
+The package is published as `gitlas-kg` (the name `gitlas` on PyPI belongs to an unrelated
+project); you still `import gitlas` and run `gitlas`. Install only one of the two.
+
+From a clone, for development:
+
+```bash
+python -m venv .venv && .venv/Scripts/activate   # Windows
+pip install -e ".[dev,mcp,tokens,server]"
+pytest
+```
+
 ## Run it for an organisation (preview)
+
+> **Preview, not for production.** Sign-in, MCP over HTTPS and the web UI are not built
+> yet. See [CHANGELOG.md](CHANGELOG.md) for what is and is not in this release.
 
 `gitlas_server` turns the library into a self-hosted service: a worker that clones and
 indexes repositories, a read-only HTTPS API, and an encrypted secret store, in one

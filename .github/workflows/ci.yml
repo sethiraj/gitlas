@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # graphify is a floor, never pinned: every run tests against the latest release,
+        # which is the canary for upstream drift.
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,mcp,tokens,server]"
+      - name: Lint
+        run: ruff check src tests
+      - name: graphify capabilities
+        run: gitlas doctor
+      - name: Tests (unit, contract, server on SQLite)
+        run: pytest -rf
+
+  server-postgres:
+    name: Server on Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: gitlas
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: gitlas_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gitlas -d gitlas_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev,mcp,tokens,server]"
+      - name: Server tests against Postgres
+        env:
+          GITLAS_TEST_DATABASE_URL: postgresql+psycopg://gitlas:ci-only-password@localhost:5432/gitlas_test
+        run: pytest tests/server -rf
+
+  build:
+    name: Build distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
