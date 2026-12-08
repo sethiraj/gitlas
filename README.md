@@ -78,11 +78,11 @@ pytest
 
 ## Run it for an organisation (preview)
 
-> **Preview, not for production.** MCP over HTTPS and the web UI are not built yet. See [CHANGELOG.md](CHANGELOG.md) for what is and is not in this release.
+> **Preview, not for production.** The web UI is not built yet. See [CHANGELOG.md](CHANGELOG.md) for what is and is not in this release.
 
 `gitlas_server` turns the library into a self-hosted service: a worker that clones and
-indexes repositories, a read-only HTTPS API, and an encrypted secret store, in one
-`docker compose up`. MCP over HTTPS and the web UI follow (milestones G3-G4).
+indexes repositories, a read-only HTTPS API, MCP over HTTPS for IDEs and agents, and an
+encrypted secret store, in one `docker compose up`. The web UI follows (milestone G4).
 
 ```bash
 cp deploy/.env.example deploy/.env     # fill in POSTGRES_PASSWORD, GITLAS_SECRET_KEY, GITLAS_BOOTSTRAP_TOKEN
@@ -136,6 +136,20 @@ Azure DevOps service hooks send it as the Basic-auth password.
 
 Secret values are read from stdin, stored envelope-encrypted, and never returned.
 Interactive API docs are at `/api/docs`.
+
+**Connect an IDE or agent.** The server speaks MCP (Streamable HTTP) at
+`https://<your-host>/mcp`, with the same five tools as the local server, scoped to the
+token's Space:
+
+```bash
+export GITLAS_TOKEN=gls_...                     # minted after sign-in, or by `gitlas-server token create`
+gitlas install claude --project path/to/repo --server https://gitlas.example.com
+```
+
+`.mcp.json` gets `"Authorization": "Bearer ${GITLAS_TOKEN}"`, never the token itself, so
+the file can be committed. Any MCP client that can send a header works the same way.
+`gitlas_repos(action="sync")` queues a re-index on the worker (developers and admins);
+requests from a web page (`Origin` other than the server's public URL) are refused.
 
 ## Use it from an agent
 

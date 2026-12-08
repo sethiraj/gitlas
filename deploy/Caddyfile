@@ -25,13 +25,14 @@
 		-Server
 	}
 
-	# /auth/* is sign-in, /hooks/* receives signed SCM webhooks.
-	@app path /api/* /auth/* /hooks/*
+	# /auth/* is sign-in, /hooks/* receives signed SCM webhooks, /mcp is MCP over HTTPS
+	# for IDEs and agents (Space token in the Authorization header).
+	@app path /api/* /auth/* /hooks/* /mcp
 	handle @app {
 		reverse_proxy api:8000
 	}
 
-	# MCP over HTTPS (G3) and the web UI (G4) are mounted here when they land.
+	# The web UI (G4) is mounted here when it lands.
 	handle {
 		respond "Gitlas server. API: /api/docs" 200
 	}

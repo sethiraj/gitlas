@@ -66,6 +66,10 @@ Format: **Decision / Because / Would change if.**
 | Job queue in Postgres (`FOR UPDATE SKIP LOCKED`), no Redis or broker | One less service to run; claims are exclusive and never block each other. The same code is correct on SQLite because the claiming UPDATE re-checks `status` | Throughput beyond what one worker per vault can use |
 | One managed clone per (repo, branch), hard-reset on fetch | The vault then indexes it exactly like a developer checkout, so sync, seeding and identity are reused unchanged. A hard reset follows force-pushes; nobody edits a managed clone | Disk use across many branches justifies bare mirrors plus worktrees |
 | Admin writes stay in the `gitlas-server` CLI; a browser session manages only its owner's tokens | Sign-in (G2-B) made HTTP writes possible, but the only one anybody needs before a GUI is minting an MCP token. Each admin route added over HTTP is attack surface with no user yet | The web GUI (G4) needs admin screens |
+| MCP over HTTPS is stateless with JSON responses; only POST is routed | Nothing about an MCP session needs to live on the server: pack handles are already kept per token. Stateless survives restarts and replicas, and a held-open GET stream would tie up a worker for messages a read-only server never sends | Tools need server-initiated messages (progress, sampling) |
+| MCP authenticates by bearer Space token only, never the browser session cookie | An agent holds a token it was given, scoped and revocable on its own; a person's sign-in is not a credential to hand to a tool. A foreign `Origin` is refused, so a web page cannot drive the tools from someone's browser | OAuth for MCP (G7) replaces pasted tokens |
+| `gitlas_repos(sync)` over MCP queues a worker job; `wait=true` is refused on a server | The API must not write the vault (invariant 8), and a request must not wait on a rebuild (invariant 1) | Never |
+| The SDK's DNS-rebinding guard is off; Gitlas checks `Origin` itself | The guard allow-lists `localhost` by default and would refuse everything behind the TLS proxy. Rebinding attacks need a browser, which the bearer token and Origin check already stop | Never |
 | GitHub sign-in through a **GitHub App**, not an OAuth App | To see private repositories an OAuth App needs the `repo` scope, which grants write access to all of them. An App's user token is limited to Metadata and Members read, expires in 8 h, and is renewed | Never for the read check; an OAuth App stays supported for hosts without Apps |
 | SCM identities are matched on the host's immutable user id; the login is used only once, to link a pre-provisioned user | Logins are renamed and re-registered. Matching on login would let whoever registers a freed name inherit an account | Never |
 | SCM read checks run in the worker, never on a request | A request must not wait on GitHub (invariant 1), and a check per request would exhaust the user's rate limit. Answers are re-checked every 30 min inside a 1 h TTL, and at once on permission webhooks | Hosts offer a bulk "repositories this user can read" call cheap enough to make per request |
@@ -405,3 +409,20 @@ clean install; the dev venv was still on 0.9.55.
   re-check.
 - **Verified against fakes built from documented host behaviour, not live hosts.** The
   first real sign-in on each host should be treated as part of the acceptance test.
+
+**2026-12-08 - G3 (MCP over HTTPS).** graphify unchanged; mcp 2.2.0.
+- `/mcp` mounts the shared tool definitions (`surfaces/tools.py`) on the API through
+  `MCPServer.streamable_http_app`, so stdio, LangChain and HTTPS cannot drift. The caller
+  reaches the tools through a context variable set by the endpoint before dispatch.
+  `tests/server/test_mcp_http.py` hammers it with two tokens from eight threads to prove
+  the variable follows each request into the SDK task and the tool's worker thread.
+- **A sync over MCP would have broken the single-writer rule.** The shared
+  `gitlas_repos` called `Gitlas.sync`, which on a server would have rebuilt graphs inside
+  the API process. `make_tools` now takes a `sync` hook; the server's queues a job.
+- **The GET event stream hung the request** in stateless mode: there is never anything to
+  send, so it stays open. Only POST is routed; GET and DELETE answer 405, which the
+  protocol defines as "not offered".
+- The SDK enables a localhost-only Host allow-list unless told otherwise, which would have
+  refused every request through Caddy. Disabled deliberately (see decisions).
+- `gitlas install claude --server` writes `${GITLAS_TOKEN}`, never a token: `.mcp.json`
+  is meant to be committed.

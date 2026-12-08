@@ -52,13 +52,18 @@ def _guard(fn: Callable[..., str]) -> Callable[..., str]:
 
 
 def make_tools(
-    g: Gitlas, context: Callable[[], dict] | None = None
+    g: Gitlas,
+    context: Callable[[], dict] | None = None,
+    sync: Callable[[str | None, bool], str] | None = None,
 ) -> list[Callable[..., str]]:
     """Bind the five tools to one ``Gitlas`` instance.
 
     `context()` returns the caller's ``scope`` and ``session`` for the current call. A
     server derives both from the authenticated token; local use omits it and gets an
     unrestricted scope and one session -- exactly the behaviour before access control.
+
+    `sync(repo, wait)` replaces the local re-index. A server passes one that queues a job
+    for its worker, because the API process must never write the vault (invariant 8).
     """
 
     def ctx() -> dict:
@@ -97,6 +102,8 @@ def make_tools(
         request a re-index (action="sync"; queued by default, wait=true blocks until
         done)."""
         if action == "sync":
+            if sync is not None:
+                return sync(repo, wait)
             return g.sync(repo, wait=wait, scope=ctx()["scope"])
         if action != "list":
             return 'error: action must be "list" or "sync"'

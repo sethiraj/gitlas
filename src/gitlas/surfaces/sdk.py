@@ -244,6 +244,20 @@ class Gitlas:
             return records
         return [r for r in records if scope.permits(r.repo_id)]
 
+    def sync_targets(self, repo: str | None = None, *, scope: Scope | None = None) -> list[str]:
+        """The repository ids ``sync(repo)`` would re-index, resolved exactly as it does.
+
+        For callers that queue the work elsewhere (the server's worker) but must accept
+        the same names and refuse the same repositories.
+        """
+        return [r.repo_id for r in self._targets(repo, scope)]
+
+    def _targets(self, repo: str | None, scope: Scope | None) -> list[RepoRecord]:
+        targets = [self._repo(repo, scope)] if repo else self._records(scope)
+        if not targets:
+            raise GitlasError("no repositories registered - run `gitlas add <path>` first")
+        return targets
+
     def _repo(self, repo: str | None, scope: Scope | None = None) -> RepoRecord:
         repos = self._records(scope)
         if not repos:
@@ -403,9 +417,7 @@ class Gitlas:
         queued request only completes if a refresher is running (``gitlas serve`` and
         ``gitlas watch`` both run one).
         """
-        targets = [self._repo(repo, scope)] if repo else self._records(scope)
-        if not targets:
-            raise GitlasError("no repositories registered - run `gitlas add <path>` first")
+        targets = self._targets(repo, scope)
 
         if not wait:
             self.settings.queue_path.parent.mkdir(parents=True, exist_ok=True)

@@ -380,6 +380,12 @@ def install(
     client: str = typer.Argument("claude", help="MCP client to configure (currently: claude)."),
     project: str = typer.Option(".", "--project", help="Project whose .mcp.json to update."),
     home: str = typer.Option(None, "--home", help="Pin a vault directory in the config."),
+    server: str = typer.Option(
+        None, "--server", help="Use a Gitlas server (https://...) instead of a local vault."
+    ),
+    token_env: str = typer.Option(
+        "GITLAS_TOKEN", "--token-env", help="Environment variable holding the server token."
+    ),
 ) -> None:
     """Register the Gitlas MCP server with a client, merging into its existing config."""
     from gitlas.surfaces.install import InstallError, install_claude
@@ -388,7 +394,7 @@ def install(
         typer.secho(f"unsupported client '{client}' - supported: claude", fg=typer.colors.RED)
         raise typer.Exit(1)
     try:
-        result = install_claude(project, home=home)
+        result = install_claude(project, home=home, server_url=server, token_env=token_env)
     except InstallError as exc:
         typer.secho(str(exc), fg=typer.colors.RED)
         raise typer.Exit(1) from exc
@@ -397,6 +403,12 @@ def install(
     typer.secho(f"{verb} {result.path}", fg=typer.colors.GREEN)
     for warning in result.warnings:
         typer.secho(f"warning: {warning}", fg=typer.colors.YELLOW)
+    if server:
+        typer.echo(
+            f"The token is read from ${token_env} when Claude Code starts; it is not written "
+            "to the file. Mint one with your browser session (POST /api/session/tokens), or "
+            "an administrator can run `gitlas-server token create`."
+        )
     typer.echo("Restart Claude Code in that project to load the gitlas server.")
 
 

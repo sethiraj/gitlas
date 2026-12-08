@@ -139,6 +139,9 @@ def test_the_only_write_routes_are_self_service_and_webhooks(server_config):
         ("/api/session/tokens", "POST"),  # mint your own token
         ("/api/session/tokens/{token_id}", "DELETE"),  # revoke your own token
         ("/hooks/{provider}", "POST"),  # authenticated webhook deliveries
+        # MCP is JSON-RPC over POST. Its tools read, except gitlas_repos(sync), which
+        # queues a worker job for the caller's own Space (REINDEX capability).
+        ("/mcp", "POST"),
     }
 
 

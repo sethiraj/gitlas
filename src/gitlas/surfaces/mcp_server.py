@@ -60,9 +60,11 @@ def server_class():
         ) from exc
 
 
-def build_server(g: Gitlas):
-    server = server_class()(name="gitlas", instructions=INSTRUCTIONS)
-    for fn in make_tools(g):
+def build_server(g: Gitlas, *, context=None, sync=None, instructions: str = INSTRUCTIONS):
+    """The five tools on an MCP server. `context` and `sync` are ``make_tools``'s hooks;
+    the HTTPS server (``gitlas_server.api.mcp_routes``) passes both, stdio neither."""
+    server = server_class()(name="gitlas", instructions=instructions)
+    for fn in make_tools(g, context=context, sync=sync):
         # structured_output=False: mcp 2.x otherwise attaches an auto-generated output
         # schema to every tool. Measured at 157 tokens across the five -- about 20% of
         # the surface, re-sent every turn -- to describe a bare string. mcp 1.x's tool()

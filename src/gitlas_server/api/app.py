@@ -1,4 +1,5 @@
-"""FastAPI application: health, and read-only views of the graph and the control plane.
+"""FastAPI application: health, read-only views of the graph and the control plane,
+sign-in, webhooks, and MCP over HTTPS at ``/mcp``.
 
 The API reads the vault and never writes it (the worker is the single writer). Graphs
 built by the worker reach this process through a background reloader that compares
@@ -23,7 +24,7 @@ from gitlas import __version__
 from gitlas.refresher import reload_moved_graphs
 from gitlas.surfaces.sdk import Gitlas, GitlasError
 from gitlas_server import audit, jobs, policy, scm
-from gitlas_server.api import signin_routes
+from gitlas_server.api import mcp_routes, signin_routes
 from gitlas_server.api.auth import requires
 from gitlas_server.config import ServerConfig
 from gitlas_server.controlplane.models import Job, WorkerBeat, now
@@ -87,11 +88,13 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         runtime.migrate()
         app.state.gitlas = Gitlas(runtime.config.vault_home, config=runtime.core_config())
+        app.state.mcp = mcp_routes.build(runtime, app.state.gitlas)
         reloader = _Reloader(app) if background else None
         if reloader:
             reloader.start()
         try:
-            yield
+            async with app.state.mcp.session_manager.run():
+                yield
         finally:
             if reloader:
                 reloader.stop()
@@ -344,6 +347,7 @@ def create_app(
             ]
 
     signin_routes.register(app, runtime)
+    mcp_routes.register(app, runtime)
     return app
 
 

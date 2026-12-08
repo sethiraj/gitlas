@@ -8,6 +8,14 @@ change public APIs.
 
 ### Added
 
+- **MCP over HTTPS** (`/mcp`, Streamable HTTP, stateless, JSON responses): the five
+  tools of the local server, for IDEs and agents, authenticated by a Space token and
+  scoped to its Space, role and the SCM ceiling exactly as the REST API is. Pack handles
+  stay per token. `gitlas_repos(action="sync")` queues a worker job instead of
+  re-indexing in the API. Requests from web pages (a foreign `Origin`) are refused.
+- `gitlas install claude --server https://... [--token-env NAME]` writes an HTTP entry
+  that reads the token from the environment; the token never enters `.mcp.json`.
+- `Gitlas.sync_targets()` resolves which repositories a sync would cover.
 - **Sign in with GitHub** (github.com and GitHub Enterprise Server), using the OAuth web
   flow with PKCE and a state value bound to the browser. Accounts are linked by GitHub's
   immutable user id. Users are pre-provisioned by an admin, or provisioned on first
@@ -33,6 +41,10 @@ change public APIs.
 - CLI: `gitlas-server scm configure|status|check <provider>`, `gitlas-server user enable`.
   `user disable` now also ends the user's browser sessions.
 - Control-plane migration 0003 (`scm_identities`, `oauth_states`, `web_sessions`).
+
+### Changed
+
+- The `server` extra now requires `mcp>=2.2`. Caddy routes `/mcp` to the API.
 
 ## [0.1.0] - 2026-12-04
 

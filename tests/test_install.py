@@ -78,3 +78,50 @@ def test_home_is_pinned_when_given(tmp_path):
 def test_rejects_a_missing_project_dir(tmp_path):
     with pytest.raises(InstallError):
         install_claude(tmp_path / "nope")
+
+
+# ------------------------------------------------------------- a Gitlas server (G3)
+
+
+def test_server_entry_uses_https_and_never_writes_the_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITLAS_TOKEN", "gls_secret_value")
+    install_claude(tmp_path, server_url="https://gitlas.example.com/")
+    entry = _config(tmp_path)["mcpServers"]["gitlas"]
+    assert entry == {
+        "type": "http",
+        "url": "https://gitlas.example.com/mcp",
+        "headers": {"Authorization": "Bearer ${GITLAS_TOKEN}"},
+    }
+    assert "gls_secret_value" not in (tmp_path / ".mcp.json").read_text(encoding="utf-8")
+
+
+def test_server_entry_switches_from_local_and_names_its_variable(tmp_path):
+    install_claude(tmp_path)
+    result = install_claude(tmp_path, server_url="https://g.example/mcp", token_env="ACME_TOKEN")
+    entry = _config(tmp_path)["mcpServers"]["gitlas"]
+    assert result.updated and entry["url"] == "https://g.example/mcp"
+    assert entry["headers"]["Authorization"] == "Bearer ${ACME_TOKEN}"
+    again = install_claude(tmp_path, server_url="https://g.example", token_env="ACME_TOKEN")
+    assert again.updated is False
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://gitlas.example.com", "https://user:pw@g.example", "https://g.example?x=1", "ftp://g"],
+)
+def test_server_url_must_be_https(tmp_path, url):
+    with pytest.raises(InstallError):
+        install_claude(tmp_path, server_url=url)
+    assert not (tmp_path / ".mcp.json").exists()
+
+
+def test_plain_http_is_allowed_for_localhost_only(tmp_path):
+    install_claude(tmp_path, server_url="http://localhost:8000")
+    assert _config(tmp_path)["mcpServers"]["gitlas"]["url"] == "http://localhost:8000/mcp"
+
+
+def test_server_and_home_are_exclusive_and_variable_names_checked(tmp_path):
+    with pytest.raises(InstallError):
+        install_claude(tmp_path, server_url="https://g.example", home="~/v")
+    with pytest.raises(InstallError):
+        install_claude(tmp_path, server_url="https://g.example", token_env="X}; rm -rf")

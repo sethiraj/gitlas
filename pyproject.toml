@@ -53,6 +53,8 @@ server = [
     "psycopg[binary]>=3.2",
     "cryptography>=43",
     "httpx>=0.27",
+    # MCP over HTTPS (/mcp). 2.x: MCPServer.streamable_http_app takes its options.
+    "mcp>=2.2",
 ]
 # LLM answers (G5) and OS trust-store TLS for corporate proxies.
 answer = ["anthropic>=0.40"]

@@ -9,6 +9,9 @@ Rules, all tested:
 * **Refuse to rewrite a file we cannot parse.** A half-edited JSON file is the user's
   work in progress; silently replacing it would destroy it.
 * **Idempotent.** Installing twice produces the same file as installing once.
+* **Never write a token.** A server entry (``--server``) references an environment
+  variable (``${GITLAS_TOKEN}``), which Claude Code expands when it starts the server.
+  ``.mcp.json`` is meant to be committed; a literal token in it would be published.
 * **Warn about graphify-mcp.** Running both servers doubles the per-turn tool-definition
   cost, which defeats the reason Gitlas exists. We warn and leave the choice to the user
   rather than deleting another tool's configuration.
@@ -17,13 +20,17 @@ Rules, all tested:
 from __future__ import annotations
 
 import json
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
-__all__ = ["InstallError", "InstallResult", "install_claude", "server_entry"]
+__all__ = ["InstallError", "InstallResult", "install_claude", "remote_entry", "server_entry"]
 
 SERVER_NAME = "gitlas"
+TOKEN_ENV = "GITLAS_TOKEN"
+_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class InstallError(RuntimeError):
@@ -49,6 +56,29 @@ def server_entry(*, home: str | None = None, python: str | None = None) -> dict:
     return entry
 
 
+def remote_entry(server_url: str, *, token_env: str = TOKEN_ENV) -> dict:
+    """The entry for a Gitlas server: MCP over HTTPS, the token taken from the environment.
+
+    The URL must be https (http only for localhost): a Space token sent in clear text is
+    a Space token given away.
+    """
+    parts = urlsplit(server_url.strip())
+    local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+    if parts.scheme != "https" and not (parts.scheme == "http" and local):
+        raise InstallError("the server URL must be https (http is accepted only for localhost)")
+    if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise InstallError("the server URL must be a plain address, e.g. https://gitlas.example.com")
+    if not _ENV_NAME.match(token_env):
+        raise InstallError(f"not an environment variable name: {token_env!r}")
+    base = server_url.strip().rstrip("/")
+    url = base if base.endswith("/mcp") else base + "/mcp"
+    return {
+        "type": "http",
+        "url": url,
+        "headers": {"Authorization": "Bearer ${" + token_env + "}"},
+    }
+
+
 def _mentions_graphify(entry: object) -> bool:
     text = json.dumps(entry).lower()
     return "graphify-mcp" in text or "graphify.serve" in text
@@ -59,8 +89,20 @@ def install_claude(
     *,
     home: str | None = None,
     python: str | None = None,
+    server_url: str | None = None,
+    token_env: str = TOKEN_ENV,
 ) -> InstallResult:
-    """Add Gitlas to ``<project>/.mcp.json``, the project-scoped Claude Code config."""
+    """Add Gitlas to ``<project>/.mcp.json``, the project-scoped Claude Code config.
+
+    With `server_url` the entry points at a Gitlas server instead of a local vault.
+    """
+    if server_url and home:
+        raise InstallError("--home pins a local vault; a --server entry has none")
+    wanted = (
+        remote_entry(server_url, token_env=token_env)
+        if server_url
+        else server_entry(home=home, python=python)
+    )
     project = Path(project_dir).expanduser().resolve()
     if not project.is_dir():
         raise InstallError(f"not a directory: {project}")
@@ -91,7 +133,6 @@ def install_claude(
         if name != SERVER_NAME and _mentions_graphify(entry)
     ]
 
-    wanted = server_entry(home=home, python=python)
     updated = servers.get(SERVER_NAME) != wanted
     servers[SERVER_NAME] = wanted
 
